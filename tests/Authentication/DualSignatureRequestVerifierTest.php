@@ -13,15 +13,19 @@ use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\RequestInterface;
 use Psr\Log\LoggerInterface;
 use Shopware\App\SDK\AppConfiguration;
+use Shopware\App\SDK\Authentication\AclTokenVerifier;
 use Shopware\App\SDK\Authentication\DualSignatureRequestVerifier;
 use Shopware\App\SDK\Authentication\RequestVerifier;
 use Shopware\App\SDK\Exception\SignatureInvalidException;
 use Shopware\App\SDK\Exception\SignatureNotFoundException;
 use Shopware\App\SDK\Test\MockShop;
+use Shopware\App\SDK\Tests\Authentication\_fixtures\AclTokenFactory;
 
 #[CoversClass(DualSignatureRequestVerifier::class)]
 class DualSignatureRequestVerifierTest extends TestCase
 {
+    private const PREVIOUS_ACL_SECRET = 'previous-secret-0123456789abcdef0123456789abcdef0123456789';
+
     #[DoesNotPerformAssertions]
     public function testAuthenticatePostRequestWithCurrentSecret(): void
     {
@@ -897,6 +901,108 @@ class DualSignatureRequestVerifierTest extends TestCase
 
         $this->expectException(SignatureInvalidException::class);
         $verifier->authenticatePostRequest($request, $shop);
+    }
+
+    public function testAuthenticateAclTokenWithCurrentSecret(): void
+    {
+        $shop = new MockShop(AclTokenFactory::SHOP_ID, 'https://example.com', AclTokenFactory::SECRET);
+
+        $aclToken = $this->createAclTokenVerifier()->authenticateAclToken(
+            new Request('GET', 'https://my-app.com/acl'),
+            AclTokenFactory::create(),
+            $shop,
+            AclTokenFactory::APP_NAME
+        );
+
+        static::assertSame('user-1', $aclToken->userId);
+    }
+
+    public function testAuthenticateAclTokenFallsBackToPreviousSecretWithinRotationWindow(): void
+    {
+        $shop = $this->createRotatedShop(30);
+
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->never())->method('info');
+
+        $aclToken = $this->createAclTokenVerifier($logger)->authenticateAclToken(
+            new Request('GET', 'https://my-app.com/acl'),
+            AclTokenFactory::create([], self::PREVIOUS_ACL_SECRET),
+            $shop,
+            AclTokenFactory::APP_NAME
+        );
+
+        static::assertSame('user-1', $aclToken->userId);
+    }
+
+    public function testAuthenticateAclTokenSignedWithPreviousSecretFailsAfterRotationWindow(): void
+    {
+        $shop = $this->createRotatedShop(90);
+
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects($this->once())
+            ->method('info')
+            ->with('Request signed with the rotated-out secret arrived after the in-flight allowance', static::callback(function (array $context): bool {
+                static::assertSame(AclTokenFactory::SHOP_ID, $context['shop-id']);
+                static::assertSame(90, $context['seconds-after-rotation']);
+                static::assertSame('6.7.0.0', $context['shopware-version']);
+
+                return true;
+            }));
+
+        $this->expectException(RequiredConstraintsViolated::class);
+        $this->createAclTokenVerifier($logger)->authenticateAclToken(
+            (new Request('GET', 'https://my-app.com/acl'))->withHeader('sw-version', '6.7.0.0'),
+            AclTokenFactory::create([], self::PREVIOUS_ACL_SECRET),
+            $shop,
+            AclTokenFactory::APP_NAME
+        );
+    }
+
+    public function testAuthenticateAclTokenSignedWithPreviousSecretFailsWithoutRotation(): void
+    {
+        $shop = new MockShop(AclTokenFactory::SHOP_ID, 'https://example.com', AclTokenFactory::SECRET);
+
+        $this->expectException(RequiredConstraintsViolated::class);
+        $this->createAclTokenVerifier()->authenticateAclToken(
+            new Request('GET', 'https://my-app.com/acl'),
+            AclTokenFactory::create([], self::PREVIOUS_ACL_SECRET),
+            $shop,
+            AclTokenFactory::APP_NAME
+        );
+    }
+
+    public function testAuthenticateAclTokenSignedWithUnknownSecretFailsDuringRotation(): void
+    {
+        $shop = $this->createRotatedShop(30);
+
+        $this->expectException(RequiredConstraintsViolated::class);
+        $this->createAclTokenVerifier()->authenticateAclToken(
+            new Request('GET', 'https://my-app.com/acl'),
+            AclTokenFactory::create([], 'unknown-secret-0123456789abcdef0123456789abcdef0123456789'),
+            $shop,
+            AclTokenFactory::APP_NAME
+        );
+    }
+
+    private function createRotatedShop(int $secondsSinceRotation): MockShop
+    {
+        $shop = new MockShop(AclTokenFactory::SHOP_ID, 'https://example.com', AclTokenFactory::SECRET);
+
+        return $shop
+            ->setPreviousShopSecret(self::PREVIOUS_ACL_SECRET)
+            ->setSecretsRotatedAt(new \DateTimeImmutable(sprintf('@%d', AclTokenFactory::NOW - $secondsSinceRotation)));
+    }
+
+    private function createAclTokenVerifier(?LoggerInterface $logger = null): DualSignatureRequestVerifier
+    {
+        $clock = new FrozenClock(new \DateTimeImmutable(sprintf('@%d', AclTokenFactory::NOW)));
+
+        return new DualSignatureRequestVerifier(
+            new RequestVerifier(),
+            $clock,
+            $logger ?? $this->createStub(LoggerInterface::class),
+            new AclTokenVerifier($clock)
+        );
     }
 
     /**
