@@ -13,8 +13,35 @@ This SDK is independent of any Framework. It uses PSR Request/Response/HttpClien
 - Registration flow
 - Lifecycle handling (app activated, deactivated, uninstalled)
 - Convert actions (Webhook, ActionButton, Payment, ...) into structs
+- Verification of the Administration ACL token sent by app iframes
 - Framework agnostic (PSR Request/Response/HttpClient/Repository)
 - Events
+
+## Administration ACL token
+
+An app iframe in the Administration can request a signed, short-lived token with `sw.context.getAclToken()` of the Meteor Admin SDK and send it to its backend in the `x-shopware-auth` header. The backend verifies the token locally with the shop secret, no call to the shop is needed. The token is a snapshot of the permissions the Administration user has for the app, not a login.
+
+```php
+use Shopware\App\SDK\Exception\ShopNotFoundException;
+use Shopware\App\SDK\Exception\SignatureInvalidException;
+use Shopware\App\SDK\Exception\SignatureNotFoundException;
+
+try {
+    $action = $shopResolver->resolveAclToken($request, 'MyApp');
+} catch (SignatureNotFoundException|SignatureInvalidException|ShopNotFoundException) {
+    // respond with 401
+}
+
+$shop = $action->shop;
+
+if (!$action->aclToken->hasPermission('product:read')) {
+    // respond with 403
+}
+
+$userId = $action->aclToken->userId;
+```
+
+`resolveAclToken()` reads the header, loads the shop of the token and verifies it, also against the previous shop secret during a secret rotation. A raw token can be verified with `AclTokenVerifier::verify($token, $shop->getShopSecret(), $shop->getShopId(), 'MyApp')`.
 
 ## Symfony Bundle
 

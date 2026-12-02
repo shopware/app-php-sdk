@@ -11,6 +11,8 @@ use Psr\Http\Message\RequestInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Shopware\App\SDK\AppConfiguration;
+use Shopware\App\SDK\Context\AclToken\AclToken;
+use Shopware\App\SDK\Exception\ShopNotFoundException;
 use Shopware\App\SDK\Exception\SignatureInvalidException;
 use Shopware\App\SDK\Exception\SignatureNotFoundException;
 use Shopware\App\SDK\Shop\ShopInterface;
@@ -26,7 +28,8 @@ class DualSignatureRequestVerifier
     public function __construct(
         private readonly RequestVerifier $primaryVerifier = new RequestVerifier(),
         ?ClockInterface $clock = null,
-        private readonly LoggerInterface $logger = new NullLogger()
+        private readonly LoggerInterface $logger = new NullLogger(),
+        private readonly AclTokenVerifier $aclTokenVerifier = new AclTokenVerifier()
     ) {
         $this->clock = $clock ?? new SystemClock(new \DateTimeZone('UTC'));
     }
@@ -78,11 +81,30 @@ class DualSignatureRequestVerifier
     }
 
     /**
+     * @param non-empty-string $token
+     * @throws RequiredConstraintsViolated thrown by JWT validation of the Administration ACL token
+     * @throws ShopNotFoundException
+     * @throws \Lcobucci\JWT\Exception when the token is not a well-formed JWT
+     */
+    public function authenticateAclToken(RequestInterface $request, string $token, ShopInterface $shop, string $appName): AclToken
+    {
+        try {
+            return $this->aclTokenVerifier->verify($token, $shop->getShopSecret(), $shop->getShopId(), $appName);
+        } catch (RequiredConstraintsViolated $exception) {
+            return $this->authenticateWithPreviousSecret($request, $shop, $exception, function (RequestInterface $request, string $secret) use ($token, $shop, $appName): AclToken {
+                return $this->aclTokenVerifier->verify($token, $secret, $shop->getShopId(), $appName);
+            });
+        }
+    }
+
+    /**
      * Authenticate with the previous secret during the rotation window. Past the allowance the request is
      * rejected; but if the rotated-out secret still matches, we log how late it arrived so the allowance —
      * a heuristic — can be tuned against real traffic.
      *
-     * @param callable(RequestInterface, string): void $authenticator
+     * @template T
+     * @param callable(RequestInterface, string): T $authenticator
+     * @return T
      * @throws SignatureInvalidException
      * @throws RequiredConstraintsViolated when the rethrown $exception originates from JWT validation
      */
@@ -91,7 +113,7 @@ class DualSignatureRequestVerifier
         ShopInterface $shop,
         SignatureInvalidException|RequiredConstraintsViolated $exception,
         callable $authenticator
-    ): void {
+    ): mixed {
         $rotatedAt = $shop->getSecretsRotatedAt();
         $previousSecret = $shop->getPreviousShopSecret();
 
@@ -118,7 +140,7 @@ class DualSignatureRequestVerifier
             throw $exception;
         }
 
-        $authenticator($request, $previousSecret);
+        return $authenticator($request, $previousSecret);
     }
 
     /**
