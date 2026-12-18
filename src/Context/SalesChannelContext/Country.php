@@ -23,16 +23,24 @@ class Country extends ArrayStruct
         return $this->data['name'];
     }
 
+    /**
+     * @deprecated tag:v6.0.0 - Will return null instead of an empty string when the country has no ISO code
+     */
     public function getIso(): string
     {
-        \assert(is_string($this->data['iso']));
-        return $this->data['iso'];
+        $iso = $this->data['iso'] ?? '';
+        \assert(is_string($iso));
+        return $iso;
     }
 
+    /**
+     * @deprecated tag:v6.0.0 - Will return null instead of an empty string when the country has no ISO3 code
+     */
     public function getIso3(): string
     {
-        \assert(is_string($this->data['iso3']));
-        return $this->data['iso3'];
+        $iso = $this->data['iso3'] ?? '';
+        \assert(is_string($iso));
+        return $iso;
     }
 
     public function getCustomerTax(): TaxInfo

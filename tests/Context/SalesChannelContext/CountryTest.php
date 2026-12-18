@@ -27,4 +27,12 @@ class CountryTest extends TestCase
         static::assertSame('currency-id', $country->getCustomerTax()->getCurrencyId());
         static::assertSame('currency-id', $country->getCompanyTax()->getCurrencyId());
     }
+
+    public function testCountryWithoutIsoCodes(): void
+    {
+        $country = new Country(['iso' => null, 'iso3' => null]);
+
+        static::assertSame('', $country->getIso());
+        static::assertSame('', $country->getIso3());
+    }
 }
