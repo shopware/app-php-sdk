@@ -30,6 +30,7 @@ use Shopware\App\SDK\Context\TaxProvider\TaxProviderAction;
 use Shopware\App\SDK\Context\Webhook\WebhookAction;
 use Shopware\App\SDK\Exception\MalformedWebhookBodyException;
 use Shopware\App\SDK\Framework\Collection;
+use Shopware\App\SDK\Framework\RequestBodyParser;
 use Shopware\App\SDK\Shop\ShopInterface;
 
 /**
@@ -47,8 +48,7 @@ class ContextResolver
      */
     public function assembleWebhook(RequestInterface $request, ShopInterface $shop): WebhookAction
     {
-        $body = \json_decode($request->getBody()->getContents(), true, flags: \JSON_THROW_ON_ERROR);
-        $request->getBody()->rewind();
+        $body = RequestBodyParser::parse($request);
 
         if (!\is_array($body) || !isset($body['source']) || !\is_array($body['source'])) {
             throw new MalformedWebhookBodyException();
@@ -56,7 +56,7 @@ class ContextResolver
 
         return new WebhookAction(
             $shop,
-            $this->parseSource($body['source'], $shop),
+            $this->parseSource($body['source'], $shop, $request),
             $body['data']['event'],
             $body['data']['payload'],
             new DateTimeImmutable('@' . $body['timestamp'])
@@ -65,8 +65,7 @@ class ContextResolver
 
     public function assembleActionButton(RequestInterface $request, ShopInterface $shop): ActionButtonAction
     {
-        $body = \json_decode($request->getBody()->getContents(), true, flags: \JSON_THROW_ON_ERROR);
-        $request->getBody()->rewind();
+        $body = RequestBodyParser::parse($request);
 
         if (!\is_array($body) || !isset($body['source']) || !\is_array($body['source'])) {
             throw new MalformedWebhookBodyException();
@@ -74,7 +73,7 @@ class ContextResolver
 
         return new ActionButtonAction(
             $shop,
-            $this->parseSource($body['source'], $shop),
+            $this->parseSource($body['source'], $shop, $request),
             $body['data']['ids'],
             $body['data']['entity'],
             $body['data']['action']
@@ -110,8 +109,7 @@ class ContextResolver
 
     public function assembleTaxProvider(RequestInterface $request, ShopInterface $shop): TaxProviderAction
     {
-        $body = \json_decode($request->getBody()->getContents(), true, flags: \JSON_THROW_ON_ERROR);
-        $request->getBody()->rewind();
+        $body = RequestBodyParser::parse($request);
 
         if (!\is_array($body) || !isset($body['source']) || !\is_array($body['source'])) {
             throw new MalformedWebhookBodyException();
@@ -119,7 +117,7 @@ class ContextResolver
 
         return new TaxProviderAction(
             $shop,
-            $this->parseSource($body['source'], $shop),
+            $this->parseSource($body['source'], $shop, $request),
             new SalesChannelContext($body['context']),
             new Cart($body['cart'])
         );
@@ -127,8 +125,7 @@ class ContextResolver
 
     public function assemblePaymentPay(RequestInterface $request, ShopInterface $shop): PaymentPayAction
     {
-        $body = \json_decode($request->getBody()->getContents(), true, flags: \JSON_THROW_ON_ERROR);
-        $request->getBody()->rewind();
+        $body = RequestBodyParser::parse($request);
 
         if (!\is_array($body) || !isset($body['source']) || !\is_array($body['source'])) {
             throw new MalformedWebhookBodyException();
@@ -136,7 +133,7 @@ class ContextResolver
 
         return new PaymentPayAction(
             $shop,
-            $this->parseSource($body['source'], $shop),
+            $this->parseSource($body['source'], $shop, $request),
             new Order($body['order']),
             new OrderTransaction($body['orderTransaction']),
             $body['returnUrl'] ?? null,
@@ -147,8 +144,7 @@ class ContextResolver
 
     public function assemblePaymentFinalize(RequestInterface $request, ShopInterface $shop): PaymentFinalizeAction
     {
-        $body = \json_decode($request->getBody()->getContents(), true, flags: \JSON_THROW_ON_ERROR);
-        $request->getBody()->rewind();
+        $body = RequestBodyParser::parse($request);
 
         if (!\is_array($body) || !isset($body['source']) || !\is_array($body['source'])) {
             throw new MalformedWebhookBodyException();
@@ -156,7 +152,7 @@ class ContextResolver
 
         return new PaymentFinalizeAction(
             $shop,
-            $this->parseSource($body['source'], $shop),
+            $this->parseSource($body['source'], $shop, $request),
             new OrderTransaction($body['orderTransaction']),
             isset($body['recurring']) ? new RecurringData($body['recurring']) : null,
             // Support both Shopware 6.7 (requestData) and 6.6 (queryParameters) for backward compatibility
@@ -166,8 +162,7 @@ class ContextResolver
 
     public function assemblePaymentCapture(RequestInterface $request, ShopInterface $shop): PaymentCaptureAction
     {
-        $body = \json_decode($request->getBody()->getContents(), true, flags: \JSON_THROW_ON_ERROR);
-        $request->getBody()->rewind();
+        $body = RequestBodyParser::parse($request);
 
         if (!\is_array($body) || !isset($body['source']) || !\is_array($body['source'])) {
             throw new MalformedWebhookBodyException();
@@ -175,7 +170,7 @@ class ContextResolver
 
         return new PaymentCaptureAction(
             $shop,
-            $this->parseSource($body['source'], $shop),
+            $this->parseSource($body['source'], $shop, $request),
             new Order($body['order']),
             new OrderTransaction($body['orderTransaction']),
             isset($body['recurring']) ? new RecurringData($body['recurring']) : null,
@@ -185,8 +180,7 @@ class ContextResolver
 
     public function assemblePaymentRecurringCapture(RequestInterface $request, ShopInterface $shop): PaymentRecurringAction
     {
-        $body = \json_decode($request->getBody()->getContents(), true, flags: \JSON_THROW_ON_ERROR);
-        $request->getBody()->rewind();
+        $body = RequestBodyParser::parse($request);
 
         if (!\is_array($body) || !isset($body['source']) || !\is_array($body['source'])) {
             throw new MalformedWebhookBodyException();
@@ -194,7 +188,7 @@ class ContextResolver
 
         return new PaymentRecurringAction(
             $shop,
-            $this->parseSource($body['source'], $shop),
+            $this->parseSource($body['source'], $shop, $request),
             new Order($body['order']),
             new OrderTransaction($body['orderTransaction']),
             isset($body['recurring']) ? new RecurringData($body['recurring']) : null,
@@ -203,8 +197,7 @@ class ContextResolver
 
     public function assemblePaymentValidate(RequestInterface $request, ShopInterface $shop): PaymentValidateAction
     {
-        $body = \json_decode($request->getBody()->getContents(), true, flags: \JSON_THROW_ON_ERROR);
-        $request->getBody()->rewind();
+        $body = RequestBodyParser::parse($request);
 
         if (!\is_array($body) || !isset($body['source']) || !\is_array($body['source'])) {
             throw new MalformedWebhookBodyException();
@@ -212,7 +205,7 @@ class ContextResolver
 
         return new PaymentValidateAction(
             $shop,
-            $this->parseSource($body['source'], $shop),
+            $this->parseSource($body['source'], $shop, $request),
             new Cart($body['cart']),
             new SalesChannelContext($body['salesChannelContext']),
             $body['requestData'] ?? []
@@ -221,8 +214,7 @@ class ContextResolver
 
     public function assemblePaymentRefund(RequestInterface $request, ShopInterface $shop): RefundAction
     {
-        $body = \json_decode($request->getBody()->getContents(), true, flags: \JSON_THROW_ON_ERROR);
-        $request->getBody()->rewind();
+        $body = RequestBodyParser::parse($request);
 
         if (!\is_array($body) || !isset($body['source']) || !\is_array($body['source'])) {
             throw new MalformedWebhookBodyException();
@@ -230,7 +222,7 @@ class ContextResolver
 
         return new RefundAction(
             $shop,
-            $this->parseSource($body['source'], $shop),
+            $this->parseSource($body['source'], $shop, $request),
             new Order($body['order']),
             new Refund($body['refund']),
         );
@@ -275,8 +267,7 @@ class ContextResolver
 
     public function assembleCheckoutGatewayRequest(RequestInterface $request, ShopInterface $shop): CheckoutGatewayAction
     {
-        $body = \json_decode($request->getBody()->getContents(), true, flags: \JSON_THROW_ON_ERROR);
-        $request->getBody()->rewind();
+        $body = RequestBodyParser::parse($request);
 
         if (!\is_array($body) || !isset($body['source']) || !\is_array($body['source'])) {
             throw new MalformedWebhookBodyException();
@@ -284,7 +275,7 @@ class ContextResolver
 
         return new CheckoutGatewayAction(
             $shop,
-            $this->parseSource($body['source'], $shop),
+            $this->parseSource($body['source'], $shop, $request),
             new Cart($body['cart']),
             new SalesChannelContext($body['salesChannelContext']),
             new Collection($this->arrayFlip($body['paymentMethods'])),
@@ -294,8 +285,7 @@ class ContextResolver
 
     public function assembleContextGatewayRequest(RequestInterface $request, ShopInterface $shop): ContextGatewayAction
     {
-        $body = \json_decode($request->getBody()->getContents(), true, flags: \JSON_THROW_ON_ERROR);
-        $request->getBody()->rewind();
+        $body = RequestBodyParser::parse($request);
 
         if (!\is_array($body) || !isset($body['source']) || !\is_array($body['source']) || !isset($body['data']) || !\is_array($body['data'])) {
             throw new MalformedWebhookBodyException();
@@ -303,7 +293,7 @@ class ContextResolver
 
         return new ContextGatewayAction(
             $shop,
-            $this->parseSource($body['source'], $shop),
+            $this->parseSource($body['source'], $shop, $request),
             new Cart($body['cart']),
             new SalesChannelContext($body['salesChannelContext']),
             $body['data'],
@@ -312,8 +302,7 @@ class ContextResolver
 
     public function assembleInAppPurchasesFilterRequest(RequestInterface $request, ShopInterface $shop): FilterAction
     {
-        $body = \json_decode($request->getBody()->getContents(), true, flags: \JSON_THROW_ON_ERROR);
-        $request->getBody()->rewind();
+        $body = RequestBodyParser::parse($request);
 
         if (!\is_array($body) || !isset($body['source']) || !\is_array($body['source'])) {
             throw new MalformedWebhookBodyException();
@@ -325,7 +314,7 @@ class ContextResolver
 
         return new FilterAction(
             $shop,
-            $this->parseSource($body['source'], $shop),
+            $this->parseSource($body['source'], $shop, $request),
             new Collection($body['purchases'])
         );
     }
@@ -333,7 +322,7 @@ class ContextResolver
     /**
      * @param array<string, mixed> $source
      */
-    private function parseSource(array $source, ShopInterface $shop): ActionSource
+    private function parseSource(array $source, ShopInterface $shop, RequestInterface $request): ActionSource
     {
         if (!isset($source['url'], $source['appVersion']) || !\is_string($source['url']) || !\is_string($source['appVersion'])) {
             throw new MalformedWebhookBodyException();
@@ -352,6 +341,8 @@ class ContextResolver
             $source['url'],
             $source['appVersion'],
             $inAppPurchases ?? new Collection(),
+            $request->getHeaderLine('sw-version') ?: null,
+            $request->getHeaderLine('sw-user-language') ?: null,
         );
     }
 
