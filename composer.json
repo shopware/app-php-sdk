@@ -16,9 +16,9 @@
     "chat": "https://slack.shopware.com"
   },
   "require": {
-    "php": "^8.1",
+    "php": "^8.2",
     "lcobucci/clock": "^3",
-    "lcobucci/jwt": "^4.0 || ^5.0",
+    "lcobucci/jwt": "^5.6.2",
     "phpseclib/phpseclib": "^3.0.50",
     "php-http/discovery": "^1.17",
     "psr/clock-implementation": "*",
