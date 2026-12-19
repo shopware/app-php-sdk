@@ -16,9 +16,9 @@
     "chat": "https://slack.shopware.com"
   },
   "require": {
-    "php": "^8.1",
+    "php": "^8.2",
     "lcobucci/clock": "^3",
-    "lcobucci/jwt": "^4.0 || ^5.0",
+    "lcobucci/jwt": "^5.6.2",
     "phpseclib/phpseclib": "^3.0.50",
     "php-http/discovery": "^1.17",
     "psr/clock-implementation": "*",
@@ -34,7 +34,7 @@
   },
   "require-dev": {
     "async-aws/dynamo-db": "~3.2",
-    "friendsofphp/php-cs-fixer": "^3.16",
+    "friendsofphp/php-cs-fixer": "^3.95",
     "infection/infection": "^0.29",
     "nyholm/psr7": "^1.7.0",
     "nyholm/psr7-server": "^1.0",
