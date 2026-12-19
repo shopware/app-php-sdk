@@ -4,11 +4,15 @@ declare(strict_types=1);
 
 namespace Shopware\App\SDK\Shop;
 
+use Lcobucci\JWT\Exception as JwtException;
 use Psr\Http\Message\RequestInterface;
+use Shopware\App\SDK\Authentication\AclTokenVerifier;
 use Shopware\App\SDK\Authentication\DualSignatureRequestVerifier;
+use Shopware\App\SDK\Context\AclToken\AclTokenAction;
 use Shopware\App\SDK\Exception\MissingShopParameterException;
 use Shopware\App\SDK\Exception\ShopNotFoundException;
 use Shopware\App\SDK\Exception\SignatureInvalidException;
+use Shopware\App\SDK\Exception\SignatureNotFoundException;
 use Shopware\App\SDK\Framework\RequestBodyParser;
 
 /**
@@ -17,6 +21,8 @@ use Shopware\App\SDK\Framework\RequestBodyParser;
 class ShopResolver
 {
     private const SHOPWARE_APP_SHOP_ID = 'shopware-app-shop-id';
+
+    private const SHOPWARE_ACL_TOKEN_HEADER = 'x-shopware-auth';
 
     /**
      * @param ShopRepositoryInterface<ShopInterface> $shopRepository
@@ -37,6 +43,35 @@ class ShopResolver
         }
 
         return $this->resolveFromQueryString($request);
+    }
+
+    /**
+     * Resolve the shop and the verified Administration ACL token of a request sent by an app iframe
+     *
+     * @throws SignatureNotFoundException
+     * @throws SignatureInvalidException
+     * @throws ShopNotFoundException
+     */
+    public function resolveAclToken(RequestInterface $request, string $appName): AclTokenAction
+    {
+        $token = $request->getHeaderLine(self::SHOPWARE_ACL_TOKEN_HEADER);
+
+        if ($token === '') {
+            throw new SignatureNotFoundException($request);
+        }
+
+        try {
+            $shopId = AclTokenVerifier::getUnverifiedShopId($token);
+            $shop = $this->shopRepository->getShopFromId($shopId);
+
+            if ($shop === null) {
+                throw new ShopNotFoundException($shopId);
+            }
+
+            return new AclTokenAction($shop, $this->requestVerifier->authenticateAclToken($request, $token, $shop, $appName));
+        } catch (JwtException $exception) {
+            throw new SignatureInvalidException($request, $exception);
+        }
     }
 
     /**
