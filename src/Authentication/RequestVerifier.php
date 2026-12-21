@@ -122,20 +122,23 @@ class RequestVerifier
     }
 
     /**
+     * @throws SignatureInvalidException
      * @throws SignatureNotFoundException
      */
     private function getSignatureFromQuery(RequestInterface $request): string
     {
         \parse_str($request->getUri()->getQuery(), $queries);
 
-        if (!isset($queries[self::SHOPWARE_SHOP_SIGNATURE_HEADER])) {
+        $signature = $queries[self::SHOPWARE_SHOP_SIGNATURE_HEADER] ?? null;
+        if ($signature === null) {
             throw new SignatureNotFoundException($request);
         }
 
-        /** @var string $header */
-        $header = $queries[self::SHOPWARE_SHOP_SIGNATURE_HEADER];
+        if (!\is_string($signature)) {
+            throw new SignatureInvalidException($request);
+        }
 
-        return $header;
+        return $signature;
     }
 
     /**
