@@ -124,6 +124,15 @@ class RequestVerifierTest extends TestCase
         $verifier->authenticateGetRequest($request, 'secret');
     }
 
+    public function testAuthenticateGetArraySignature(): void
+    {
+        $request = new Request('GET', 'https://my-shop.com/webhook?test=1&shopware-shop-signature[]=invalid');
+
+        $verifier = new RequestVerifier();
+        static::expectException(SignatureInvalidException::class);
+        $verifier->authenticateGetRequest($request, 'secret');
+    }
+
     #[DoesNotPerformAssertions]
     public function testAuthenticateGetValid(): void
     {
