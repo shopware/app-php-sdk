@@ -4,18 +4,25 @@ declare(strict_types=1);
 
 namespace Shopware\App\SDK\Tests\Shop;
 
+use Lcobucci\Clock\FrozenClock;
+use Lcobucci\JWT\Validation\RequiredConstraintsViolated;
 use Nyholm\Psr7\Request;
 use Nyholm\Psr7\ServerRequest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\StreamInterface;
+use Shopware\App\SDK\Authentication\AclTokenVerifier;
 use Shopware\App\SDK\Authentication\DualSignatureRequestVerifier;
+use Shopware\App\SDK\Context\AclToken\AclToken;
 use Shopware\App\SDK\Exception\MissingShopParameterException;
 use Shopware\App\SDK\Exception\ShopNotFoundException;
+use Shopware\App\SDK\Exception\SignatureInvalidException;
+use Shopware\App\SDK\Exception\SignatureNotFoundException;
 use Shopware\App\SDK\Shop\ShopResolver;
 use PHPUnit\Framework\TestCase;
 use Shopware\App\SDK\Test\MockShop;
 use Shopware\App\SDK\Test\MockShopRepository;
+use Shopware\App\SDK\Tests\Authentication\_fixtures\AclTokenFactory;
 
 #[CoversClass(ShopResolver::class)]
 class ShopResolverTest extends TestCase
@@ -188,6 +195,104 @@ class ShopResolverTest extends TestCase
         $this->shopResolver->resolveShop($request);
     }
 
+    public function testResolveAclToken(): void
+    {
+        $shop = new MockShop(AclTokenFactory::SHOP_ID, 'test.de', AclTokenFactory::SECRET);
+        $this->shopRepository->createShop($shop);
+
+        $request = $this->createAclTokenRequest(AclTokenFactory::create());
+
+        $action = $this->createAclTokenResolver()->resolveAclToken($request, AclTokenFactory::APP_NAME);
+
+        static::assertSame($shop, $action->shop);
+        static::assertSame('user-1', $action->aclToken->userId);
+        static::assertSame(['product:read', 'order:read'], $action->aclToken->permissions);
+    }
+
+    public function testResolveAclTokenIsAuthenticated(): void
+    {
+        $shop = new MockShop(AclTokenFactory::SHOP_ID, 'test.de', AclTokenFactory::SECRET);
+        $this->shopRepository->createShop($shop);
+
+        $token = AclTokenFactory::create();
+        $request = $this->createAclTokenRequest($token);
+        $aclToken = new AclToken('shop-1', 'test.de', 'MyApp', '1.0.0', 'user-1', 'integration-1', [], new \DateTimeImmutable());
+
+        $verifier = static::createMock(DualSignatureRequestVerifier::class);
+        $verifier
+            ->expects(static::once())
+            ->method('authenticateAclToken')
+            ->with($request, $token, $shop, 'MyApp')
+            ->willReturn($aclToken);
+
+        $action = (new ShopResolver($this->shopRepository, $verifier))->resolveAclToken($request, 'MyApp');
+
+        static::assertSame($shop, $action->shop);
+        static::assertSame($aclToken, $action->aclToken);
+    }
+
+    public function testResolveAclTokenMissingHeader(): void
+    {
+        $this->expectException(SignatureNotFoundException::class);
+
+        $this->createAclTokenResolver()->resolveAclToken($this->createGetRequest(''), AclTokenFactory::APP_NAME);
+    }
+
+    public function testResolveAclTokenUnknownShop(): void
+    {
+        $this->expectException(ShopNotFoundException::class);
+        $this->expectExceptionMessage('Shop with id "shop-1" not found');
+
+        $this->createAclTokenResolver()->resolveAclToken($this->createAclTokenRequest(AclTokenFactory::create()), AclTokenFactory::APP_NAME);
+    }
+
+    public function testResolveAclTokenMalformedToken(): void
+    {
+        $this->expectException(SignatureInvalidException::class);
+
+        $this->createAclTokenResolver()->resolveAclToken($this->createAclTokenRequest('not-a-jwt'), AclTokenFactory::APP_NAME);
+    }
+
+    public function testResolveAclTokenWithoutIssuer(): void
+    {
+        $this->expectException(SignatureInvalidException::class);
+
+        $this->createAclTokenResolver()->resolveAclToken($this->createAclTokenRequest(AclTokenFactory::create(['iss' => null])), AclTokenFactory::APP_NAME);
+    }
+
+    public function testResolveAclTokenWrongSecret(): void
+    {
+        $this->shopRepository->createShop(new MockShop(AclTokenFactory::SHOP_ID, 'test.de', AclTokenFactory::SECRET));
+
+        $request = $this->createAclTokenRequest(AclTokenFactory::create([], 'another-secret-0123456789abcdef0123456789abcdef0123456789'));
+
+        try {
+            $this->createAclTokenResolver()->resolveAclToken($request, AclTokenFactory::APP_NAME);
+            static::fail('Expected SignatureInvalidException');
+        } catch (SignatureInvalidException $exception) {
+            static::assertSame($request, $exception->getRequest());
+            static::assertInstanceOf(RequiredConstraintsViolated::class, $exception->getPrevious());
+        }
+    }
+
+    public function testResolveAclTokenForOtherApp(): void
+    {
+        $this->shopRepository->createShop(new MockShop(AclTokenFactory::SHOP_ID, 'test.de', AclTokenFactory::SECRET));
+
+        $this->expectException(SignatureInvalidException::class);
+
+        $this->createAclTokenResolver()->resolveAclToken($this->createAclTokenRequest(AclTokenFactory::create()), 'OtherApp');
+    }
+
+    public function testResolveAclTokenThrowsWhenSecretIsEmpty(): void
+    {
+        $this->shopRepository->createShop(new MockShop(AclTokenFactory::SHOP_ID, 'test.de', ''));
+
+        $this->expectException(ShopNotFoundException::class);
+
+        $this->createAclTokenResolver()->resolveAclToken($this->createAclTokenRequest(AclTokenFactory::create()), AclTokenFactory::APP_NAME);
+    }
+
     /**
      * @return iterable<array{0: string}>
      */
@@ -197,6 +302,21 @@ class ShopResolverTest extends TestCase
         yield ['{}'];
         yield ['{"source": {}}'];
         yield ['{"source": {"shopId": 1}}'];
+    }
+
+    private function createAclTokenRequest(string $token): RequestInterface
+    {
+        return $this->createGetRequest('')->withHeader('x-shopware-auth', $token);
+    }
+
+    private function createAclTokenResolver(): ShopResolver
+    {
+        $clock = new FrozenClock(new \DateTimeImmutable(sprintf('@%d', AclTokenFactory::NOW)));
+
+        return new ShopResolver(
+            $this->shopRepository,
+            new DualSignatureRequestVerifier(aclTokenVerifier: new AclTokenVerifier($clock))
+        );
     }
 
     private function createJsonRequest(string $body): RequestInterface
